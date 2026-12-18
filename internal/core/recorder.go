@@ -188,7 +188,7 @@ func (rec *Recorder) RunCommand(ctx context.Context, command string) (*CommandRe
 		fmt.Fprintln(&rec.Transcript)
 		rec.needsBlank = false
 	}
-	rec.recordCommand(command)
+	writeCommand(&rec.Transcript, command)
 	afterCommandMark := rec.Transcript.Len()
 
 	// Execute command and record output.
@@ -246,15 +246,19 @@ func (rec *Recorder) RecordComment(text string) {
 	rec.needsBlank = false
 }
 
-func (rec *Recorder) recordCommand(command string) {
+func writeLine(buf *bytes.Buffer, op, payload string) {
+	if payload == "" {
+		fmt.Fprintln(buf, op)
+	} else {
+		fmt.Fprintf(buf, "%s %s\n", op, payload)
+	}
+}
+
+func writeCommand(buf *bytes.Buffer, command string) {
 	lines := strings.Split(command, "\n")
-	fmt.Fprintf(&rec.Transcript, "$ %s\n", lines[0])
+	writeLine(buf, "$", lines[0])
 	for _, line := range lines[1:] {
-		if line == "" {
-			fmt.Fprintln(&rec.Transcript, ">")
-		} else {
-			fmt.Fprintf(&rec.Transcript, "> %s\n", line)
-		}
+		writeLine(buf, ">", line)
 	}
 }
 

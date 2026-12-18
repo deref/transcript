@@ -72,10 +72,18 @@ type Handler interface {
 }
 
 func (t *Interpreter) ExecTranscript(ctx context.Context, r io.Reader) error {
+	return t.execTranscript(ctx, r, nil)
+}
+
+func (t *Interpreter) execTranscript(ctx context.Context, r io.Reader, normalize func(string) string) error {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
 		t.Lineno++
-		if err := t.ExecLine(ctx, scanner.Text()); err != nil {
+		line := scanner.Text()
+		if normalize != nil {
+			line = normalize(line)
+		}
+		if err := t.ExecLine(ctx, line); err != nil {
 			return err
 		}
 	}
