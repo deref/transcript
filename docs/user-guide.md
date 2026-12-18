@@ -60,6 +60,23 @@ transcript update example.cmdt
 `update` re-runs commands and rewrites the transcript with newly observed
 stdout/stderr and exit codes.
 
+## Format
+
+`transcript format` reads from stdin and writes to stdout. Give it one or more
+filenames to format those files in place.
+
+```sh
+transcript format < example.cmdt
+transcript format example.cmdt another.cmdt
+```
+
+Formatting leaves commands unexecuted and preserves expected output, including
+spaces, tabs, and empty lines. It keeps file paths and multiline command
+payloads intact. It normalizes comment and directive spacing, trims extra
+whitespace around single-line commands, and collapses runs of blank lines
+to one. It removes leading and trailing blank lines and ends nonempty
+transcripts with a newline.
+
 ## Working With Files
 
 If output is large, or if the output is binary, transcripts can reference an

@@ -3,92 +3,98 @@ package core
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
-	"strconv"
 	"strings"
 )
 
-type Formatter struct {
-	buf *bytes.Buffer
-}
-
-func (f *Formatter) FormatTranscript(ctx context.Context, r io.Reader) (transcript *bytes.Buffer, err error) {
-	f.buf = &bytes.Buffer{}
-
-	// Use the regular interpreter with the formatter as handler.
-	interp := &Interpreter{
-		Handler: f,
-	}
-	if err := interp.ExecTranscript(ctx, r); err != nil {
+// FormatTranscript normalizes transcript syntax without executing commands.
+func FormatTranscript(ctx context.Context, r io.Reader) (*bytes.Buffer, error) {
+	f := &formatter{}
+	interp := Interpreter{Handler: f}
+	if err := interp.execTranscript(ctx, r, normalizeSyntax); err != nil {
 		return nil, err
 	}
-
-	// Ensure file ends with exactly one newline
-	content := f.buf.Bytes()
-	content = bytes.TrimRight(content, "\n")
-	if len(content) > 0 {
-		content = append(content, '\n')
+	if bytes.HasSuffix(f.buf.Bytes(), []byte("\n\n")) {
+		f.buf.Truncate(f.buf.Len() - 1)
 	}
-
-	return bytes.NewBuffer(content), nil
+	return &f.buf, nil
 }
 
-func (f *Formatter) HandleComment(ctx context.Context, text string) error {
-	// Normalize comments and blank lines
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		// Blank line
-		f.buf.WriteString("\n")
-	} else if strings.HasPrefix(trimmed, "#") {
-		// Normalize comment formatting
-		comment := strings.TrimPrefix(trimmed, "#")
-		comment = strings.TrimSpace(comment)
-		if comment == "" {
-			f.buf.WriteString("#\n")
-		} else {
-			f.buf.WriteString("# " + comment + "\n")
+// Accept extra spacing around syntax without trimming literal arguments.
+func normalizeSyntax(line string) string {
+	trimmed := strings.TrimSpace(line)
+	switch {
+	case strings.HasPrefix(trimmed, "#"):
+		return trimmed
+	case strings.HasPrefix(line, "? "):
+		return fmt.Sprintf("? %s", strings.TrimSpace(line[2:]))
+	case strings.HasPrefix(line, "% "):
+		return fmt.Sprintf("%% %s", trimShellSpace(line[2:]))
+	default:
+		return line
+	}
+}
+
+type formatter struct {
+	buf bytes.Buffer
+}
+
+func (f *formatter) HandleComment(ctx context.Context, text string) error {
+	if !strings.HasPrefix(text, "#") {
+		if f.buf.Len() > 0 && !bytes.HasSuffix(f.buf.Bytes(), []byte("\n\n")) {
+			f.buf.WriteByte('\n')
 		}
+		return nil
 	}
-
+	writeLine(&f.buf, "#", strings.TrimSpace(text[1:]))
 	return nil
 }
 
-func (f *Formatter) HandleRun(ctx context.Context, command string) error {
-	// Write the command with normalized formatting
-	f.buf.WriteString("$ " + strings.TrimSpace(command) + "\n")
-
+func (f *formatter) HandleRun(ctx context.Context, command string) error {
+	// Multiline commands may contain literal whitespace in here-documents.
+	if !strings.Contains(command, "\n") {
+		command = trimShellSpace(command)
+	}
+	writeCommand(&f.buf, command)
 	return nil
 }
 
-func (f *Formatter) HandleOutput(ctx context.Context, fd int, line string) error {
-	// Output lines preserve their exact content (including whitespace)
-	f.buf.WriteString(strconv.Itoa(fd) + " " + line + "\n")
+func trimShellSpace(s string) string {
+	s = strings.TrimLeft(s, " \t")
+	trimmed := strings.TrimRight(s, " \t")
+	// A backslash can quote the following space.
+	if strings.HasSuffix(trimmed, "\\") {
+		return s
+	}
+	return trimmed
+}
 
+func (f *formatter) HandleOutput(ctx context.Context, fd int, line string) error {
+	writeLine(&f.buf, fmt.Sprint(fd), line)
 	return nil
 }
 
-func (f *Formatter) HandleFileOutput(ctx context.Context, fd int, filepath string) error {
-	// File output references with normalized formatting
-	f.buf.WriteString(strconv.Itoa(fd) + "< " + strings.TrimSpace(filepath) + "\n")
-
+func (f *formatter) HandleFileOutput(ctx context.Context, fd int, path string) error {
+	writeLine(&f.buf, fmt.Sprintf("%d<", fd), path)
 	return nil
 }
 
-func (f *Formatter) HandleNoNewline(ctx context.Context, fd int) error {
-	// No-newline directive with normalized formatting
-	f.buf.WriteString("% no-newline\n")
-
+func (f *formatter) HandleNoNewline(ctx context.Context, fd int) error {
+	fmt.Fprintln(&f.buf, "% no-newline")
 	return nil
 }
 
-func (f *Formatter) HandleExitCode(ctx context.Context, exitCode int) error {
-	// Exit code with normalized formatting
-	f.buf.WriteString("? " + strconv.Itoa(exitCode) + "\n")
-
+func (f *formatter) HandleDep(ctx context.Context, payload string) error {
+	fmt.Fprintf(&f.buf, "%% dep %s\n", trimShellSpace(payload))
 	return nil
 }
 
-func (f *Formatter) HandleEnd(ctx context.Context) error {
-	// No special handling needed for end
+func (f *formatter) HandleExitCode(ctx context.Context, code int) error {
+	fmt.Fprintf(&f.buf, "? %d\n", code)
+	return nil
+}
+
+func (f *formatter) HandleEnd(ctx context.Context) error {
 	return nil
 }

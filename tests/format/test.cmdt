@@ -1,0 +1,29 @@
+# Formatting does not run commands or replace expectations.
+$ printf '  #example  \n\n\n$ touch ran  \n1 stale\n? 01  ' > a.cmdt
+$ cp a.cmdt b.cmdt
+$ transcript format < a.cmdt > formatted
+$ cat formatted
+1 # example
+1
+1 $ touch ran
+1 1 stale
+1 ? 1
+
+$ transcript format a.cmdt b.cmdt
+$ cmp formatted a.cmdt
+$ cmp formatted b.cmdt
+$ transcript format a.cmdt
+$ cmp formatted a.cmdt
+$ test ! -e ran
+
+# A syntax error leaves the original file intact.
+$ printf '#comment\n%% unknown\n' > invalid.cmdt
+$ transcript format invalid.cmdt
+2 error: formatting "invalid.cmdt": syntax error on line 2: invalid directive: "unknown"
+2
+? 1
+$ cat invalid.cmdt
+1 #comment
+1 % unknown
+
+$ rm a.cmdt b.cmdt formatted invalid.cmdt

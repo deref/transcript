@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -28,10 +29,8 @@ If files are provided, formats them in-place.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
 		if len(args) == 0 {
-			// Read from stdin, write to stdout
 			return formatStdin(ctx)
 		}
-		// Format files in-place
 		for _, filename := range args {
 			if err := formatFile(ctx, filename); err != nil {
 				return fmt.Errorf("formatting %q: %w", filename, err)
@@ -42,8 +41,7 @@ If files are provided, formats them in-place.
 }
 
 func formatStdin(ctx context.Context) error {
-	formatter := &core.Formatter{}
-	transcript, err := formatter.FormatTranscript(ctx, os.Stdin)
+	transcript, err := core.FormatTranscript(ctx, os.Stdin)
 	if err != nil {
 		return err
 	}
@@ -52,16 +50,17 @@ func formatStdin(ctx context.Context) error {
 }
 
 func formatFile(ctx context.Context, filename string) error {
-	f, err := os.Open(filename)
+	src, err := os.ReadFile(filename)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
-	formatter := &core.Formatter{}
-	transcript, err := formatter.FormatTranscript(ctx, f)
+	transcript, err := core.FormatTranscript(ctx, bytes.NewReader(src))
 	if err != nil {
 		return err
+	}
+	if bytes.Equal(src, transcript.Bytes()) {
+		return nil
 	}
 	return atomic.WriteFile(filename, transcript)
 }
