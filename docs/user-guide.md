@@ -77,9 +77,7 @@ whitespace around single-line commands, and collapses runs of blank lines
 to one. It removes leading and trailing blank lines and ends nonempty
 transcripts with a newline.
 
-The formatter separates consecutive commands with one blank line. It places
-the separator after the first command's expected output and exit status and
-before any comments directly above the next command.
+The formatter separates consecutive commands with one blank line.
 
 ## Working With Files
 
