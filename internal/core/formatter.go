@@ -15,6 +15,7 @@ func FormatTranscript(ctx context.Context, r io.Reader) (*bytes.Buffer, error) {
 	if err := interp.execTranscript(ctx, r, normalizeSyntax); err != nil {
 		return nil, err
 	}
+	f.flushComments()
 	if bytes.HasSuffix(f.buf.Bytes(), []byte("\n\n")) {
 		f.buf.Truncate(f.buf.Len() - 1)
 	}
@@ -37,21 +38,40 @@ func normalizeSyntax(line string) string {
 }
 
 type formatter struct {
-	buf bytes.Buffer
+	buf         bytes.Buffer
+	comments    bytes.Buffer
+	seenCommand bool
+}
+
+func (f *formatter) blankLine() {
+	if f.buf.Len() > 0 && !bytes.HasSuffix(f.buf.Bytes(), []byte("\n\n")) {
+		f.buf.WriteByte('\n')
+	}
+}
+
+func (f *formatter) flushComments() {
+	f.buf.Write(f.comments.Bytes())
+	f.comments.Reset()
 }
 
 func (f *formatter) HandleComment(ctx context.Context, text string) error {
-	if !strings.HasPrefix(text, "#") {
-		if f.buf.Len() > 0 && !bytes.HasSuffix(f.buf.Bytes(), []byte("\n\n")) {
-			f.buf.WriteByte('\n')
-		}
-		return nil
+	if strings.HasPrefix(text, "#") {
+		// A following command needs its separator before this comment block.
+		writeLine(&f.comments, "#", strings.TrimSpace(text[1:]))
+	} else {
+		f.flushComments()
+		f.blankLine()
 	}
-	writeLine(&f.buf, "#", strings.TrimSpace(text[1:]))
 	return nil
 }
 
 func (f *formatter) HandleRun(ctx context.Context, command string) error {
+	if f.seenCommand {
+		f.blankLine()
+	}
+	f.seenCommand = true
+	f.flushComments()
+
 	// Multiline commands may contain literal whitespace in here-documents.
 	if !strings.Contains(command, "\n") {
 		command = trimShellSpace(command)
@@ -71,26 +91,31 @@ func trimShellSpace(s string) string {
 }
 
 func (f *formatter) HandleOutput(ctx context.Context, fd int, line string) error {
+	f.flushComments()
 	writeLine(&f.buf, fmt.Sprint(fd), line)
 	return nil
 }
 
 func (f *formatter) HandleFileOutput(ctx context.Context, fd int, path string) error {
+	f.flushComments()
 	writeLine(&f.buf, fmt.Sprintf("%d<", fd), path)
 	return nil
 }
 
 func (f *formatter) HandleNoNewline(ctx context.Context, fd int) error {
+	f.flushComments()
 	fmt.Fprintln(&f.buf, "% no-newline")
 	return nil
 }
 
 func (f *formatter) HandleDep(ctx context.Context, payload string) error {
+	f.flushComments()
 	fmt.Fprintf(&f.buf, "%% dep %s\n", trimShellSpace(payload))
 	return nil
 }
 
 func (f *formatter) HandleExitCode(ctx context.Context, code int) error {
+	f.flushComments()
 	fmt.Fprintf(&f.buf, "? %d\n", code)
 	return nil
 }
