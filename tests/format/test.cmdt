@@ -1,13 +1,17 @@
 # Formatting does not run commands or replace expectations.
-$ printf '  #example  \n\n\n$ touch ran  \n1 stale\n? 01  ' > a.cmdt
+$ printf '  #example  \n\n\n$ true\n$ touch ran  \n1 stale\n? 01  \n$ next' > a.cmdt
 $ cp a.cmdt b.cmdt
 $ transcript format < a.cmdt > formatted
 $ cat formatted
 1 # example
 1
+1 $ true
+1
 1 $ touch ran
 1 1 stale
 1 ? 1
+1
+1 $ next
 
 $ transcript format a.cmdt b.cmdt
 $ cmp formatted a.cmdt
